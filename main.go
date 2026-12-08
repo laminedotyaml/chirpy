@@ -1,17 +1,27 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"sync/atomic"
+	"time"
+
+	"github.com/Moeniee/chirpy/internal/database"
+	"github.com/google/uuid"
+	"github.com/joho/godotenv"
+	_ "github.com/lib/pq"
 )
 
 type apiConfig struct {
 	fileserverHits atomic.Int32
+	db             *database.Queries
+	platform       string
 }
 
 func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
@@ -38,11 +48,21 @@ func respondWithError(w http.ResponseWriter, code int, msg string) error {
 }
 
 func main() {
+	godotenv.Load()
+	dbURL := os.Getenv("DB_URL")
+	platform := os.Getenv("PLATFORM")
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		return
+	}
+	dbQueries := database.New(db)
 	const filepathRoot = "."
 	const port = "8080"
 
 	apiCfg := &apiConfig{
 		fileserverHits: atomic.Int32{},
+		db:             dbQueries,
+		platform:       platform,
 	}
 
 	fsHandler := http.StripPrefix("/app", http.FileServer(http.Dir(filepathRoot)))
@@ -66,6 +86,15 @@ func main() {
 	})
 	mux.HandleFunc("POST /admin/reset", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if apiCfg.platform != "dev" {
+			w.WriteHeader(403)
+			return
+		}
+		err := apiCfg.db.DeleteAllUsers(r.Context())
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
 		apiCfg.fileserverHits.Store(0)
 		w.WriteHeader(http.StatusOK)
 
@@ -99,6 +128,42 @@ func main() {
 		respondWithJSON(w, 200, responseBody{
 			Cleaned_body: text_cleaned,
 		})
+	})
+	mux.HandleFunc("POST /api/users", func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		type requestBody struct {
+			Email string `json:"email"`
+		}
+		type User struct {
+			ID        uuid.UUID `json:"id"`
+			CreatedAt time.Time `json:"created_at"`
+			UpdatedAt time.Time `json:"updated_at"`
+			Email     string    `json:"email"`
+		}
+
+		dat, err := io.ReadAll(r.Body)
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+		params := requestBody{}
+		err = json.Unmarshal(dat, &params)
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+		user, err := apiCfg.db.CreateUser(r.Context(), params.Email)
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+		respondWithJSON(w, 201, User{
+			ID:        uuid.UUID(user.ID),
+			CreatedAt: user.CreatedAt,
+			UpdatedAt: user.UpdatedAt,
+			Email:     user.Email,
+		})
+
 	})
 
 	s := &http.Server{
