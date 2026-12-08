@@ -9,5 +9,15 @@ VALUES (
 )
 RETURNING *;
 
+-- name: SelectAllChirps :many
+SELECT *
+FROM chirps
+ORDER BY created_at ASC;
+
+-- name: SelectChirp :one
+SELECT *
+FROM chirps
+WHERE id = $1;
+
 -- name: DeleteAllChirps :exec
 DELETE FROM chirps;

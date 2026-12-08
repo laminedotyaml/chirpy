@@ -84,6 +84,62 @@ func main() {
   </body>
 		</html>`, int(apiCfg.fileserverHits.Load()))))
 	})
+	mux.HandleFunc("GET /api/chirps", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		type responseBody struct {
+			ID         uuid.UUID `json:"id"`
+			Create_at  time.Time `json:"created_at"`
+			Updated_at time.Time `json:"updated_at"`
+			Body       string    `json:"body"`
+			User_id    uuid.UUID `json:"user_id"`
+		}
+
+		rows, err := apiCfg.db.SelectAllChirps(r.Context())
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+		chirps := []responseBody{}
+		for _, row := range rows {
+			chirps = append(chirps, responseBody{
+				ID:         row.ID,
+				Create_at:  row.CreatedAt,
+				Updated_at: row.UpdatedAt,
+				Body:       row.Body,
+				User_id:    row.UserID,
+			})
+		}
+		respondWithJSON(w, 200, chirps)
+	})
+	mux.HandleFunc("GET /api/chirps/{chirpID}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		chirpIDString := r.PathValue("chirpID")
+		chirpID, err := uuid.Parse(chirpIDString)
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+		}
+		type responseBody struct {
+			ID         uuid.UUID `json:"id"`
+			Create_at  time.Time `json:"created_at"`
+			Updated_at time.Time `json:"updated_at"`
+			Body       string    `json:"body"`
+			User_id    uuid.UUID `json:"user_id"`
+		}
+
+		chirp, err := apiCfg.db.SelectChirp(r.Context(), chirpID)
+		if err != nil {
+			respondWithError(w, 404, "Something went wrong")
+			return
+		}
+		respondWithJSON(w, 200, responseBody{
+			ID:         chirp.ID,
+			Create_at:  chirp.CreatedAt,
+			Updated_at: chirp.UpdatedAt,
+			Body:       chirp.Body,
+			User_id:    chirp.UserID,
+		})
+
+	})
 	mux.HandleFunc("POST /admin/reset", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		if apiCfg.platform != "dev" {
