@@ -31,13 +31,13 @@ func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
 	})
 }
 
-func respondWithJSON(w http.ResponseWriter, code int, payload interface{}) error {
+func respondWithJSON(w http.ResponseWriter, code int, payload any) error {
 	response, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Access=Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.WriteHeader(code)
 	w.Write(response)
 	return nil
@@ -99,13 +99,18 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 
 	})
-	mux.HandleFunc("POST /api/validate_chirp", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/chirps", func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
 		type requestBody struct {
-			Body string `json:"body"`
+			Body    string    `json:"body"`
+			User_id uuid.UUID `json:"user_id"`
 		}
 		type responseBody struct {
-			Cleaned_body string `json:"cleaned_body"`
+			ID         uuid.UUID `json:"id"`
+			Create_at  time.Time `json:"created_at"`
+			Updated_at time.Time `json:"updated_at"`
+			Body       string    `json:"body"`
+			User_id    uuid.UUID `json:"user_id"`
 		}
 
 		dat, err := io.ReadAll(r.Body)
@@ -125,8 +130,21 @@ func main() {
 		}
 		words := regexp.MustCompile(`(?i)(kerfuffle|sharbert|fornax)`)
 		text_cleaned := words.ReplaceAllString(params.Body, "****")
-		respondWithJSON(w, 200, responseBody{
-			Cleaned_body: text_cleaned,
+
+		chirp, err := apiCfg.db.CreateChirp(r.Context(), database.CreateChirpParams{
+			Body:   text_cleaned,
+			UserID: params.User_id,
+		})
+		if err != nil {
+			respondWithError(w, 422, "Something went wrong")
+			return
+		}
+		respondWithJSON(w, 201, responseBody{
+			ID:         chirp.ID,
+			Create_at:  chirp.CreatedAt,
+			Updated_at: chirp.UpdatedAt,
+			Body:       chirp.Body,
+			User_id:    chirp.UserID,
 		})
 	})
 	mux.HandleFunc("POST /api/users", func(w http.ResponseWriter, r *http.Request) {
