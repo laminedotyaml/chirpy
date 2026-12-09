@@ -234,3 +234,85 @@ func TestValidateJWT(t *testing.T) {
 		})
 	}
 }
+func TestGetBearerToken(t *testing.T) {
+	tests := []struct {
+		name      string
+		headers   http.Header
+		wantToken string
+		wantErr   bool
+	}{
+		{
+			name:      "Valid bearer token",
+			headers:   http.Header{"Authorization": []string{"Bearer abc123"}},
+			wantToken: "abc123",
+			wantErr:   false,
+		},
+		{
+			name:      "Valid token with extra spaces",
+			headers:   http.Header{"Authorization": []string{"Bearer    abc123"}},
+			wantToken: "abc123",
+			wantErr:   false,
+		},
+		{
+			name:      "Missing Authorization header",
+			headers:   http.Header{},
+			wantToken: "",
+			wantErr:   true,
+		},
+		{
+			name:      "Empty Authorization header",
+			headers:   http.Header{"Authorization": []string{""}},
+			wantToken: "",
+			wantErr:   true,
+		},
+		{
+			name:      "Only the Bearer word, no token",
+			headers:   http.Header{"Authorization": []string{"Bearer"}},
+			wantToken: "",
+			wantErr:   true,
+		},
+		{
+			name:      "Bearer with trailing space, no token",
+			headers:   http.Header{"Authorization": []string{"Bearer "}},
+			wantToken: "",
+			wantErr:   true,
+		},
+		{
+			name:      "Only a token, no scheme",
+			headers:   http.Header{"Authorization": []string{"abc123"}},
+			wantToken: "",
+			wantErr:   true,
+		},
+		{
+			name:      "Wrong scheme (Basic)",
+			headers:   http.Header{"Authorization": []string{"Basic abc123"}},
+			wantToken: "",
+			wantErr:   true,
+		},
+		{
+			name:      "Lowercase bearer is rejected",
+			headers:   http.Header{"Authorization": []string{"bearer abc123"}},
+			wantToken: "",
+			wantErr:   false,
+		},
+		{
+			name:      "Too many pieces",
+			headers:   http.Header{"Authorization": []string{"Bearer abc 123"}},
+			wantToken: "",
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := GetBearerToken(tt.headers)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("GetBearerToken() error = %v, wantErr %v", err, tt.wantErr)
+				return
+			}
+			if got != tt.wantToken {
+				t.Errorf("GetBearerToken() = %q, want %q", got, tt.wantToken)
+			}
+		})
+	}
+}
