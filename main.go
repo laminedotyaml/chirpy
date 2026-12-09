@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Moeniee/chirpy/internal/auth"
 	"github.com/Moeniee/chirpy/internal/database"
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
@@ -204,9 +205,9 @@ func main() {
 		})
 	})
 	mux.HandleFunc("POST /api/users", func(w http.ResponseWriter, r *http.Request) {
-		defer r.Body.Close()
 		type requestBody struct {
-			Email string `json:"email"`
+			Email    string `json:"email"`
+			Password string `json:"password"`
 		}
 		type User struct {
 			ID        uuid.UUID `json:"id"`
@@ -215,19 +216,27 @@ func main() {
 			Email     string    `json:"email"`
 		}
 
-		dat, err := io.ReadAll(r.Body)
-		if err != nil {
-			respondWithError(w, 500, "Something went wrong")
-			return
-		}
+		decoder := json.NewDecoder(r.Body)
 		params := requestBody{}
-		err = json.Unmarshal(dat, &params)
+		err := decoder.Decode(&params)
 		if err != nil {
+			log.Printf("%s", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
-		user, err := apiCfg.db.CreateUser(r.Context(), params.Email)
+		hash, err := auth.HashPassword(params.Password)
 		if err != nil {
+			log.Printf("%s", err)
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+
+		user, err := apiCfg.db.CreateUser(r.Context(), database.CreateUserParams{
+			Email:          params.Email,
+			HashedPassword: hash,
+		})
+		if err != nil {
+			log.Printf("%s", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
@@ -237,6 +246,48 @@ func main() {
 			UpdatedAt: user.UpdatedAt,
 			Email:     user.Email,
 		})
+
+	})
+	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
+		type requestBody struct {
+			Email    string `json:"email"`
+			Password string `json:"password"`
+		}
+		type User struct {
+			ID        uuid.UUID `json:"id"`
+			CreatedAt time.Time `json:"created_at"`
+			UpdatedAt time.Time `json:"updated_at"`
+			Email     string    `json:"email"`
+		}
+
+		decoder := json.NewDecoder(r.Body)
+		params := requestBody{}
+		err := decoder.Decode(&params)
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+		user, err := apiCfg.db.GetUserByEmail(r.Context(), params.Email)
+		if err != nil {
+			respondWithError(w, 401, "Incorrect email or password")
+			return
+		}
+		match, err := auth.CheckPasswordHash(params.Password, user.HashedPassword)
+		if err != nil {
+			respondWithError(w, 401, "incorrect email or password")
+			return
+		}
+		if match {
+			respondWithJSON(w, 200, User{
+				ID:        user.ID,
+				CreatedAt: user.CreatedAt,
+				UpdatedAt: user.UpdatedAt,
+				Email:     user.Email,
+			})
+		} else {
+			respondWithError(w, 401, "Incorrect email or password")
+			return
+		}
 
 	})
 
