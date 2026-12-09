@@ -261,16 +261,16 @@ func main() {
 	})
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
 		type requestBody struct {
-			Email              string `json:"email"`
-			Password           string `json:"password"`
-			Expires_in_seconds int    `json:"expires_in_seconds"`
+			Email    string `json:"email"`
+			Password string `json:"password"`
 		}
 		type User struct {
-			ID        uuid.UUID `json:"id"`
-			CreatedAt time.Time `json:"created_at"`
-			UpdatedAt time.Time `json:"updated_at"`
-			Email     string    `json:"email"`
-			Token     string    `json:"token"`
+			ID           uuid.UUID `json:"id"`
+			CreatedAt    time.Time `json:"created_at"`
+			UpdatedAt    time.Time `json:"updated_at"`
+			Email        string    `json:"email"`
+			Token        string    `json:"token"`
+			RefreshToken string    `json:"refresh_token"`
 		}
 
 		decoder := json.NewDecoder(r.Body)
@@ -290,26 +290,28 @@ func main() {
 			respondWithError(w, 401, "incorrect email or password")
 			return
 		}
-		expiresIn := time.Hour
-		if params.Expires_in_seconds > 0 {
-			requested := time.Duration(params.Expires_in_seconds) * time.Second
-			if requested < time.Hour {
-				expiresIn = requested
-			}
-		}
-		token, err := auth.MakeJWT(user.ID, apiCfg.secret, expiresIn)
+		token, err := auth.MakeJWT(user.ID, apiCfg.secret, time.Hour)
 		if err != nil {
-			log.Printf("%v", err)
-			respondWithError(w, 401, "Something went wrong")
+			respondWithError(w, 500, "Something went wrong")
 			return
 		}
+		refreshToken, err := auth.MakeRefreshToken()
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+		}
+		apiCfg.db.CreateRefreshToken(r.Context(), database.CreateRefreshTokenParams{
+			Token:     refreshToken,
+			UserID:    user.ID,
+			ExpiresAt: time.Now().UTC().Add(60 * 24 * time.Hour),
+		})
 		if match {
 			respondWithJSON(w, 200, User{
-				ID:        user.ID,
-				CreatedAt: user.CreatedAt,
-				UpdatedAt: user.UpdatedAt,
-				Email:     user.Email,
-				Token:     token,
+				ID:           user.ID,
+				CreatedAt:    user.CreatedAt,
+				UpdatedAt:    user.UpdatedAt,
+				Email:        user.Email,
+				Token:        token,
+				RefreshToken: refreshToken,
 			})
 		} else {
 			respondWithError(w, 401, "Incorrect email or password")
