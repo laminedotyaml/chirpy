@@ -68,7 +68,7 @@ func GetBearerToken(headers http.Header) (string, error) {
 	if len(pieces) != 2 {
 		return "", errors.New("invalid string")
 	}
-	if strings.EqualFold(pieces[0], "Bearer") {
+	if !strings.EqualFold(pieces[0], "Bearer") {
 		return "", errors.New("bearer not found")
 	}
 
