@@ -27,7 +27,7 @@ func MakeJWT(userID uuid.UUID, tokenSecret string, expiresIn time.Duration) (str
 		Issuer:    "chirpy-access",
 		IssuedAt:  jwt.NewNumericDate(time.Now().UTC()),
 		ExpiresAt: jwt.NewNumericDate(time.Now().UTC().Add(expiresIn)),
-		Subject:   "userID",
+		Subject:   userID.String(),
 	})
 	tkString, err := tk.SignedString([]byte(tokenSecret))
 	if err != nil {
