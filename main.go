@@ -175,22 +175,26 @@ func main() {
 
 		token, err := auth.GetBearerToken(r.Header)
 		if err != nil {
+			log.Printf("%v", err)
 			respondWithError(w, 401, "Something went wrong")
 			return
 		}
 		userID, err := auth.ValidateJWT(token, apiCfg.secret)
 		if err != nil {
+			log.Printf("%v", err)
 			respondWithError(w, 401, "Something went wrong")
 			return
 		}
 		dat, err := io.ReadAll(r.Body)
 		if err != nil {
+			log.Printf("%v", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
 		params := requestBody{}
 		err = json.Unmarshal(dat, &params)
 		if err != nil {
+			log.Printf("%v", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
@@ -206,6 +210,7 @@ func main() {
 			UserID: userID,
 		})
 		if err != nil {
+			log.Printf("%v", err)
 			respondWithError(w, 422, "Something went wrong")
 			return
 		}
@@ -318,6 +323,52 @@ func main() {
 			return
 		}
 
+	})
+	mux.HandleFunc("POST /api/refresh/", func(w http.ResponseWriter, r *http.Request) {
+		type responseBody struct {
+			Token string `json:"token"`
+		}
+		refreshToken, err := auth.GetBearerToken(r.Header)
+		if err != nil {
+			log.Printf("%v", err)
+			respondWithError(w, 401, "Something went wrong")
+			return
+		}
+
+		user, err := apiCfg.db.GetUserFromRefreshToken(r.Context(), refreshToken)
+		if err != nil {
+			log.Printf("%v", err)
+			respondWithError(w, 401, "Something went wrong")
+			return
+		}
+
+		accessToken, err := auth.MakeJWT(user.ID, apiCfg.secret, time.Hour)
+		if err != nil {
+			log.Printf("%v", err)
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+
+		respondWithJSON(w, 200, responseBody{
+			Token: accessToken,
+		})
+	})
+	mux.HandleFunc("POST /api/revoke/", func(w http.ResponseWriter, r *http.Request) {
+		refreshToken, err := auth.GetBearerToken(r.Header)
+		if err != nil {
+			log.Printf("%v", err)
+			respondWithError(w, 401, "Something went wrong")
+			return
+		}
+
+		err = apiCfg.db.RevokeRefreshToken(r.Context(), refreshToken)
+		if err != nil {
+			log.Printf("%v", err)
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+
+		w.WriteHeader(204)
 	})
 
 	s := &http.Server{
