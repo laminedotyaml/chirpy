@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -415,6 +416,52 @@ func main() {
 			Email:     dbUser.Email,
 		})
 
+	})
+	mux.HandleFunc("DELETE /api/chirps/{chirpID}", func(w http.ResponseWriter, r *http.Request) {
+		chirpIDString := r.PathValue("chirpID")
+		chirpID, err := uuid.Parse(chirpIDString)
+		if err != nil {
+			respondWithError(w, 400, "Something went wrong")
+			return
+		}
+
+		token, err := auth.GetBearerToken(r.Header)
+		if err != nil {
+			respondWithError(w, 401, "Something went wrong")
+			return
+		}
+
+		userID, err := auth.ValidateJWT(token, apiCfg.secret)
+		if err != nil {
+			respondWithError(w, 401, "Something went wrong")
+			return
+		}
+
+		chirp, err := apiCfg.db.SelectChirp(r.Context(), chirpID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				respondWithError(w, 404, "Chirp not found")
+				return
+			}
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+
+		if chirp.UserID != userID {
+			respondWithError(w, 403, "You can't delete this chirp")
+			return
+		}
+
+		err = apiCfg.db.DeleteChirp(r.Context(), database.DeleteChirpParams{
+			ID:     chirpID,
+			UserID: userID,
+		})
+		if err != nil {
+			respondWithError(w, 500, "Not found")
+			return
+		}
+
+		w.WriteHeader(204)
 	})
 
 	s := &http.Server{
