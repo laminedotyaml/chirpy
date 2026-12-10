@@ -175,26 +175,22 @@ func main() {
 
 		token, err := auth.GetBearerToken(r.Header)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 401, "Something went wrong")
 			return
 		}
 		userID, err := auth.ValidateJWT(token, apiCfg.secret)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 401, "Something went wrong")
 			return
 		}
 		dat, err := io.ReadAll(r.Body)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
 		params := requestBody{}
 		err = json.Unmarshal(dat, &params)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
@@ -210,7 +206,6 @@ func main() {
 			UserID: userID,
 		})
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 422, "Something went wrong")
 			return
 		}
@@ -330,21 +325,18 @@ func main() {
 		}
 		refreshToken, err := auth.GetBearerToken(r.Header)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 401, "Something went wrong")
 			return
 		}
 
 		user, err := apiCfg.db.GetUserFromRefreshToken(r.Context(), refreshToken)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 401, "Something went wrong")
 			return
 		}
 
 		accessToken, err := auth.MakeJWT(user.ID, apiCfg.secret, time.Hour)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
@@ -356,19 +348,73 @@ func main() {
 	mux.HandleFunc("POST /api/revoke/", func(w http.ResponseWriter, r *http.Request) {
 		refreshToken, err := auth.GetBearerToken(r.Header)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 401, "Something went wrong")
 			return
 		}
 
 		err = apiCfg.db.RevokeRefreshToken(r.Context(), refreshToken)
 		if err != nil {
-			log.Printf("%v", err)
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
 
 		w.WriteHeader(204)
+	})
+	mux.HandleFunc("PUT /api/users", func(w http.ResponseWriter, r *http.Request) {
+		type requestBody struct {
+			Email    string `json:"email"`
+			Password string `json:"password"`
+		}
+		type User struct {
+			ID        uuid.UUID `json:"id"`
+			CreatedAt time.Time `json:"created_at"`
+			UpdatedAt time.Time `json:"updated_at"`
+			Email     string    `json:"email"`
+		}
+
+		token, err := auth.GetBearerToken(r.Header)
+		if err != nil {
+			respondWithError(w, 401, "Something went wrong")
+			return
+		}
+
+		userID, err := auth.ValidateJWT(token, apiCfg.secret)
+		if err != nil {
+			respondWithError(w, 401, "Something went wrong")
+			return
+		}
+
+		decoder := json.NewDecoder(r.Body)
+		params := requestBody{}
+		err = decoder.Decode(&params)
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+
+		hash, err := auth.HashPassword(params.Password)
+		if err != nil {
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
+
+		dbUser, err := apiCfg.db.UpdateUser(r.Context(), database.UpdateUserParams{
+			ID:             userID,
+			Email:          params.Email,
+			HashedPassword: hash,
+		})
+		if err != nil {
+			respondWithError(w, 500, "Somewthing went wrong")
+			return
+		}
+
+		respondWithJSON(w, 200, User{
+			ID:        dbUser.ID,
+			CreatedAt: dbUser.CreatedAt,
+			UpdatedAt: dbUser.UpdatedAt,
+			Email:     dbUser.Email,
+		})
+
 	})
 
 	s := &http.Server{
