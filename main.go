@@ -127,7 +127,7 @@ func main() {
 			})
 		}
 
-		chirps := make([]responseBody, len(dbChirps))
+		chirps := make([]responseBody, 0, len(dbChirps))
 		for _, dbChirp := range dbChirps {
 			chirps = append(chirps, responseBody{
 				ID:         dbChirp.ID,
