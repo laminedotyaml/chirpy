@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"sync/atomic"
 	"time"
 
@@ -92,30 +93,51 @@ func main() {
 		</html>`, int(apiCfg.fileserverHits.Load()))))
 	})
 	mux.HandleFunc("GET /api/chirps", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		type responseBody struct {
 			ID         uuid.UUID `json:"id"`
-			Create_at  time.Time `json:"created_at"`
+			Created_at time.Time `json:"created_at"`
 			Updated_at time.Time `json:"updated_at"`
 			Body       string    `json:"body"`
 			User_id    uuid.UUID `json:"user_id"`
 		}
 
-		rows, err := apiCfg.db.SelectAllChirps(r.Context())
+		authorIDString := r.URL.Query().Get("author_id")
+		sortParam := r.URL.Query().Get("sort")
+
+		var dbChirps []database.Chirp
+		var err error
+
+		if authorIDString == "" {
+			dbChirps, err = apiCfg.db.SelectAllChirps(r.Context())
+		} else {
+			authorID, parseErr := uuid.Parse(authorIDString)
+			if parseErr != nil {
+				respondWithError(w, 400, "Something went wrong")
+				return
+			}
+			dbChirps, err = apiCfg.db.SelectChirpsByAuthor(r.Context(), authorID)
+		}
 		if err != nil {
 			respondWithError(w, 500, "Something went wrong")
 			return
 		}
-		chirps := []responseBody{}
-		for _, row := range rows {
-			chirps = append(chirps, responseBody{
-				ID:         row.ID,
-				Create_at:  row.CreatedAt,
-				Updated_at: row.UpdatedAt,
-				Body:       row.Body,
-				User_id:    row.UserID,
+		if sortParam == "desc" {
+			sort.Slice(dbChirps, func(i, j int) bool {
+				return dbChirps[i].CreatedAt.After(dbChirps[j].CreatedAt)
 			})
 		}
+
+		chirps := make([]responseBody, len(dbChirps))
+		for _, dbChirp := range dbChirps {
+			chirps = append(chirps, responseBody{
+				ID:         dbChirp.ID,
+				Created_at: dbChirp.CreatedAt,
+				Updated_at: dbChirp.UpdatedAt,
+				Body:       dbChirp.Body,
+				User_id:    dbChirp.UserID,
+			})
+		}
+
 		respondWithJSON(w, 200, chirps)
 	})
 	mux.HandleFunc("GET /api/chirps/{chirpID}", func(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +192,7 @@ func main() {
 		}
 		type responseBody struct {
 			ID         uuid.UUID `json:"id"`
-			Create_at  time.Time `json:"created_at"`
+			Created_at time.Time `json:"created_at"`
 			Updated_at time.Time `json:"updated_at"`
 			Body       string    `json:"body"`
 			User_id    uuid.UUID `json:"user_id"`
@@ -214,7 +236,7 @@ func main() {
 		}
 		respondWithJSON(w, 201, responseBody{
 			ID:         chirp.ID,
-			Create_at:  chirp.CreatedAt,
+			Created_at: chirp.CreatedAt,
 			Updated_at: chirp.UpdatedAt,
 			Body:       chirp.Body,
 			User_id:    chirp.UserID,
