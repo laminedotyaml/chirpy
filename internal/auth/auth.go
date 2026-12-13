@@ -85,3 +85,14 @@ func MakeRefreshToken() (string, error) {
 
 	return hex.EncodeToString(key), nil
 }
+func GetAPIKey(headers http.Header) (string, error) {
+	pieces := strings.Fields(headers.Get("Authorization"))
+	if len(pieces) != 2 {
+		return "", errors.New("invalid string")
+	}
+	if !strings.EqualFold(pieces[0], "ApiKey") {
+		return "", errors.New("ApiKey not found")
+	}
+
+	return pieces[1], nil
+}
