@@ -224,10 +224,11 @@ func main() {
 			Password string `json:"password"`
 		}
 		type User struct {
-			ID        uuid.UUID `json:"id"`
-			CreatedAt time.Time `json:"created_at"`
-			UpdatedAt time.Time `json:"updated_at"`
-			Email     string    `json:"email"`
+			ID          uuid.UUID `json:"id"`
+			CreatedAt   time.Time `json:"created_at"`
+			UpdatedAt   time.Time `json:"updated_at"`
+			Email       string    `json:"email"`
+			IsChirpyRed bool      `json:"is_chirpy_red"`
 		}
 
 		decoder := json.NewDecoder(r.Body)
@@ -253,10 +254,11 @@ func main() {
 			return
 		}
 		respondWithJSON(w, 201, User{
-			ID:        uuid.UUID(user.ID),
-			CreatedAt: user.CreatedAt,
-			UpdatedAt: user.UpdatedAt,
-			Email:     user.Email,
+			ID:          uuid.UUID(user.ID),
+			CreatedAt:   user.CreatedAt,
+			UpdatedAt:   user.UpdatedAt,
+			Email:       user.Email,
+			IsChirpyRed: user.IsChirpyRed,
 		})
 
 	})
@@ -272,6 +274,7 @@ func main() {
 			Email        string    `json:"email"`
 			Token        string    `json:"token"`
 			RefreshToken string    `json:"refresh_token"`
+			IsChirpyRed  bool      `json:"is_chirpy_red"`
 		}
 
 		decoder := json.NewDecoder(r.Body)
@@ -313,6 +316,7 @@ func main() {
 				Email:        user.Email,
 				Token:        token,
 				RefreshToken: refreshToken,
+				IsChirpyRed:  user.IsChirpyRed,
 			})
 		} else {
 			respondWithError(w, 401, "Incorrect email or password")
@@ -367,10 +371,11 @@ func main() {
 			Password string `json:"password"`
 		}
 		type User struct {
-			ID        uuid.UUID `json:"id"`
-			CreatedAt time.Time `json:"created_at"`
-			UpdatedAt time.Time `json:"updated_at"`
-			Email     string    `json:"email"`
+			ID          uuid.UUID `json:"id"`
+			CreatedAt   time.Time `json:"created_at"`
+			UpdatedAt   time.Time `json:"updated_at"`
+			Email       string    `json:"email"`
+			IsChirpyRed bool      `json:"is_chirpy_red"`
 		}
 
 		token, err := auth.GetBearerToken(r.Header)
@@ -410,10 +415,11 @@ func main() {
 		}
 
 		respondWithJSON(w, 200, User{
-			ID:        dbUser.ID,
-			CreatedAt: dbUser.CreatedAt,
-			UpdatedAt: dbUser.UpdatedAt,
-			Email:     dbUser.Email,
+			ID:          dbUser.ID,
+			CreatedAt:   dbUser.CreatedAt,
+			UpdatedAt:   dbUser.UpdatedAt,
+			Email:       dbUser.Email,
+			IsChirpyRed: dbUser.IsChirpyRed,
 		})
 
 	})
@@ -461,6 +467,37 @@ func main() {
 			return
 		}
 
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("POST /api/polka/webhooks", func(w http.ResponseWriter, r *http.Request) {
+		type requestBody struct {
+			Event string `json:"event"`
+			Data  struct {
+				UserID uuid.UUID `json:"user_id"`
+			} `json:"data"`
+		}
+
+		params := requestBody{}
+		err := json.NewDecoder(r.Body).Decode(&params)
+		if err != nil {
+			respondWithError(w, 400, "Something went wrong")
+			return
+		}
+
+		if params.Event != "user.upgraded" {
+			w.WriteHeader(204)
+			return
+		}
+
+		_, err = apiCfg.db.UpgradeUserToChirpyRed(r.Context(), params.Data.UserID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				respondWithError(w, 404, "Something went wrong")
+				return
+			}
+			respondWithError(w, 500, "Something went wrong")
+			return
+		}
 		w.WriteHeader(204)
 	})
 
